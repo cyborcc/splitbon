@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import type { PrismaClient } from '@/generated/prisma/client';
+import { SplitMode, type PrismaClient } from '@/generated/prisma/client';
 import { createTRPCRouter, protectedProcedure, groupMemberProcedure } from '../init';
 import { stripUndefined } from '../../lib/strip-undefined';
+import { parseCospendCsv } from '../../../lib/cospend-csv';
+import { computeBalances, simplifyDebts } from '../../lib/balance-calculator';
 
 export const groupsRouter = createTRPCRouter({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -100,6 +102,193 @@ export const groupsRouter = createTRPCRouter({
     }
     return out;
   }),
+
+  // Creates a new group from a Cospend export. The caller is one of the members,
+  // everybody else becomes a placeholder that can be merged with a real account later.
+  importCospend: protectedProcedure
+    .input(
+      z.object({
+        name: z.string().min(1).max(100),
+        csv: z.string().min(1).max(900_000),
+        me: z.string().min(1).max(100),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      let project: ReturnType<typeof parseCospendCsv>;
+      try {
+        project = parseCospendCsv(input.csv);
+      } catch {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Not a Cospend project export' });
+      }
+      if (!project.members.includes(input.me)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Unknown member' });
+      }
+      if (project.members.length > 50 || project.expenses.length + project.payments.length > 5000) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Project is too large' });
+      }
+      const { randomUUID } = await import('crypto');
+
+      return ctx.db.$transaction(
+        async (tx) => {
+          const group = await tx.group.create({
+            data: {
+              name: input.name,
+              currency: 'EUR',
+              members: { create: { userId: ctx.user.id, role: 'OWNER' } },
+            },
+          });
+          const ids = new Map<string, string>([[input.me, ctx.user.id]]);
+          for (const member of project.members) {
+            if (member === input.me) continue;
+            // One placeholder per person across several imported years.
+            const user =
+              (await tx.user.findFirst({
+                where: { isPlaceholder: true, createdByUserId: ctx.user.id, placeholderName: member },
+              })) ??
+              (await tx.user.create({
+                data: {
+                  email: `placeholder-${randomUUID()}@placeholder.local`,
+                  name: member,
+                  isPlaceholder: true,
+                  placeholderName: member,
+                  createdByUserId: ctx.user.id,
+                },
+              }));
+            await tx.groupMember.create({ data: { userId: user.id, groupId: group.id } });
+            ids.set(member, user.id);
+          }
+
+          for (const e of project.expenses) {
+            await tx.expense.create({
+              data: {
+                groupId: group.id,
+                title: e.title,
+                ...(e.comment ? { description: e.comment } : {}),
+                amount: e.cents,
+                currency: 'EUR',
+                ...(e.category ? { category: e.category } : {}),
+                expenseDate: e.date,
+                paidById: ids.get(e.payer)!,
+                addedById: ctx.user.id,
+                splitMode: e.equal ? SplitMode.EQUAL : SplitMode.EXACT,
+                shares: { create: e.shares.map((s) => ({ userId: ids.get(s.member)!, amount: s.cents, shares: 1 })) },
+              },
+            });
+          }
+          for (const p of project.payments) {
+            await tx.settlement.create({
+              data: {
+                groupId: group.id,
+                fromId: ids.get(p.from)!,
+                toId: ids.get(p.to)!,
+                amount: p.cents,
+                currency: 'EUR',
+                note: p.note,
+                settledAt: p.date,
+              },
+            });
+          }
+          return { id: group.id };
+        },
+        { timeout: 60_000 },
+      );
+    }),
+
+  // Follow-up group with the same members. Open debts can be moved over: they are
+  // settled in the old group and booked in the new one, so they count only once.
+  startNextPeriod: groupMemberProcedure
+    .input(
+      z.object({
+        groupId: z.string(),
+        name: z.string().min(1).max(100),
+        carryOver: z.boolean(),
+        archive: z.boolean(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.membership.role === 'MEMBER') {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only admins and owners can start a new period' });
+      }
+
+      return ctx.db.$transaction(
+        async (tx) => {
+          const old = await tx.group.findUnique({
+            where: { id: input.groupId },
+            include: { members: true },
+          });
+          if (!old || old.archivedAt) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Group is archived' });
+          }
+
+          const group = await tx.group.create({
+            data: {
+              name: input.name,
+              currency: old.currency,
+              emoji: old.emoji,
+              simplifyDebts: old.simplifyDebts,
+              ...(old.description ? { description: old.description } : {}),
+              members: {
+                create: old.members.map((m) => ({
+                  userId: m.userId,
+                  role: m.userId === ctx.user.id ? ('OWNER' as const) : m.role,
+                })),
+              },
+            },
+          });
+
+          if (input.carryOver) {
+            const [expenses, settlements] = await Promise.all([
+              tx.expense.findMany({
+                where: { groupId: old.id },
+                select: {
+                  paidById: true,
+                  amount: true,
+                  baseCurrencyAmount: true,
+                  shares: { select: { userId: true, amount: true } },
+                },
+              }),
+              tx.settlement.findMany({
+                where: { groupId: old.id },
+                select: { fromId: true, toId: true, amount: true, baseCurrencyAmount: true, canceledAt: true },
+              }),
+            ]);
+            const members = new Set(old.members.map((m) => m.userId));
+            for (const debt of simplifyDebts(computeBalances(expenses, settlements))) {
+              // Debts of people who already left stay in the old group.
+              if (!members.has(debt.from) || !members.has(debt.to)) continue;
+              await tx.settlement.create({
+                data: {
+                  groupId: old.id,
+                  fromId: debt.from,
+                  toId: debt.to,
+                  amount: debt.amount,
+                  currency: old.currency,
+                  note: `→ ${input.name}`,
+                },
+              });
+              await tx.expense.create({
+                data: {
+                  groupId: group.id,
+                  title: `↪ ${old.name}`.slice(0, 200),
+                  amount: debt.amount,
+                  currency: old.currency,
+                  paidById: debt.to,
+                  addedById: ctx.user.id,
+                  splitMode: SplitMode.EXACT,
+                  shares: { create: [{ userId: debt.from, amount: debt.amount, shares: 1 }] },
+                },
+              });
+            }
+          }
+
+          if (input.archive) {
+            await tx.group.update({ where: { id: old.id }, data: { archivedAt: new Date() } });
+          }
+          return { id: group.id };
+        },
+        { timeout: 60_000 },
+      );
+    }),
 
   create: protectedProcedure
     .input(

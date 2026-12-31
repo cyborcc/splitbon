@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { Archive, ArchiveRestore, ArrowLeft, Pencil, Trash2, UserPlus, Check, X } from 'lucide-react';
+import { NextPeriod } from '@/components/groups/next-period';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { toast } from 'sonner';
 
@@ -447,6 +448,7 @@ export default function GroupSettingsPage({ params }: { params: Promise<{ groupI
           <CardTitle className="text-destructive">{t('settings.dangerZone')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
+          {!group.data.archivedAt && <NextPeriod groupId={groupId} groupName={group.data.name} />}
           {!group.data.archivedAt && (
             <div>
               <p className="mb-2 text-sm text-muted-foreground">{t('settings.archiveDescription')}</p>
