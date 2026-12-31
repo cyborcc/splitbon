@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
+import { CospendImport } from '@/components/groups/cospend-import';
 import { trpc } from '@/lib/trpc';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -51,10 +52,13 @@ function GroupsContent() {
           <h1 className="text-2xl font-bold">{t('title')}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t('list.subtitle')}</p>
         </div>
-        <Button nativeButton={false} render={<Link href="/groups/new" />}>
-          <Plus className="mr-2 h-4 w-4" />
-          {t('list.newGroup')}
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <CospendImport />
+          <Button nativeButton={false} render={<Link href="/groups/new" />}>
+            <Plus className="mr-2 h-4 w-4" />
+            {t('list.newGroup')}
+          </Button>
+        </div>
       </div>
 
       {hasGroups && (

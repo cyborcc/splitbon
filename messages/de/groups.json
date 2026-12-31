@@ -328,5 +328,26 @@
     "receipt": "Beleg",
     "receiptKept": "verknüpft, kommt beim Wiederherstellen mit",
     "shares": "Aufteilung"
+  },
+  "cospend": {
+    "button": "Cospend importieren",
+    "title": "Aus Cospend importieren",
+    "hint": "Wähle die CSV aus „Projekt exportieren“. Es wird eine neue Gruppe in EUR angelegt.",
+    "file": "CSV-Datei",
+    "name": "Gruppenname",
+    "me": "Welches Mitglied bist du?",
+    "summary": "{expenses} Ausgaben, {payments} Ausgleichszahlungen, {skipped} Zeilen übersprungen (gelöscht oder ohne Betrag)",
+    "submit": "Importieren",
+    "invalid": "Das ist kein Cospend-Projektexport.",
+    "failed": "Import fehlgeschlagen."
+  },
+  "nextPeriod": {
+    "button": "Neues Jahr starten",
+    "hint": "Legt eine neue Gruppe mit denselben Mitgliedern an.",
+    "name": "Name der neuen Gruppe",
+    "carry": "Offenen Saldo übernehmen",
+    "archive": "Diese Gruppe archivieren",
+    "submit": "Anlegen",
+    "failed": "Die Gruppe konnte nicht angelegt werden."
   }
 }

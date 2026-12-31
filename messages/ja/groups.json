@@ -328,5 +328,26 @@
     "receipt": "レシート",
     "receiptKept": "リンク済み、復元時に戻ります",
     "shares": "内訳"
+  },
+  "cospend": {
+    "button": "Import Cospend",
+    "title": "Import from Cospend",
+    "hint": "Choose the CSV from “Export project”. A new group in EUR is created.",
+    "file": "CSV file",
+    "name": "Group name",
+    "me": "Which member are you?",
+    "summary": "{expenses} expenses, {payments} payments, {skipped} rows skipped (deleted or without amount)",
+    "submit": "Import",
+    "invalid": "This is not a Cospend project export.",
+    "failed": "Import failed."
+  },
+  "nextPeriod": {
+    "button": "Start new year",
+    "hint": "Creates a new group with the same members.",
+    "name": "Name of the new group",
+    "carry": "Carry over open balances",
+    "archive": "Archive this group",
+    "submit": "Create",
+    "failed": "Could not create the group."
   }
 }
