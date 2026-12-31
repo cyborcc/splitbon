@@ -1,4 +1,5 @@
-FROM node:22-alpine AS base
+# Pinned: newer Alpine releases no longer ship postgresql16, which existing data volumes need.
+FROM node:22-alpine3.24 AS base
 ENV NPM_CONFIG_FETCH_RETRIES=5 \
     NPM_CONFIG_FETCH_RETRY_FACTOR=2 \
     NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000 \
